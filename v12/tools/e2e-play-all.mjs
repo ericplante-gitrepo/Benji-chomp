@@ -6,7 +6,7 @@ const out = {};
 for (const [eng, W, H, tag] of [['chromium',844,390,'phone'],['chromium',1024,768,'tablet'],['webkit',1180,820,'ipad-wk']]) {
   const b = await pw[eng].launch(eng==='chromium'?{channel:'chrome'}:{}); const c = await b.newContext({viewport:{width:W,height:H},deviceScaleFactor:2}); const p = await c.newPage();
   const err=[]; p.on('pageerror',e=>err.push(e.message)); p.on('console',m=>{if(m.type()==='error')err.push(m.text())});
-  await p.goto('http://127.0.0.1:8811/v11/index.html'); await p.waitForFunction(()=>window.__benji&&window.__benji.ready,null,{timeout:30000});
+  await p.goto('http://127.0.0.1:8811/index.html'); await p.waitForFunction(()=>window.__benji&&window.__benji.ready,null,{timeout:30000});
   const lv = await p.evaluate(()=>{const o=[];__benji.LEVEL_PACK.forEach((w,wi)=>w.levels.forEach((l,i)=>o.push({wi,i,id:l.id})));return o});
   const res=[];
   for (const l of lv) {

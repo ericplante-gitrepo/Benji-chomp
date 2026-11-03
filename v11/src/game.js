@@ -40,8 +40,6 @@ const bounceOut = t => {
 };
 // v10.3.0 swim clock (index.html MOVE_T / updateRun). Scale and centring stay v11's.
 const MOVE_T = 0.42;
-// v12: a slide is one smooth glide, quicker than a swim stroke and with no stops.
-const SLIDE_T = 0.2;
 const BUMP_FAIL = { urchin: 1, bump: 1, bridge: 1, bed: 1 };
 function assertNever(x) { throw new Error('Unexpected value: ' + String(x)); }
 function portrait() { return viewH > viewW; }
@@ -329,33 +327,20 @@ function prepLevel(raw, wi, index) {
   return level;
 }
 function cloneSt(st) { return { r: st.r, c: st.c, sw: new Set(st.sw), fr: new Set(st.fr) }; }
-// v12 slide rule: a current carries Benji in its arrow's direction, and he keeps
-// sliding the same way, one tile at a time, until the next tile would stop him
-// (edge, water, urchin, closed gate or bed, a stinging jelly). He then rests on the
-// last safe tile. Every tile he slides onto works exactly like a normal step
-// (switches press, friends join, tubes carry him, a new current turns him). He stops
-// on the goal. A slide never drops or pricks him.
-function slideBlocked(level, r, c, sw, n) {
-  const t = cellChar(level.grid, r, c);
-  if (t === '' || t === '.' || t === 'U') return true;
-  if (GATE[t] && !sw.has(GATE[t])) return true;
-  if (t === 'J' && n % 2 === 0) return true;
-  return false;
-}
 function resolve(level, st, dir, n, disable) {
   const grid = level.grid, H = grid.length, W = grid[0].length;
   const dlt = DIR_DELTA[dir];
   let r = st.r + dlt[0], c = st.c + dlt[1];
   let sw = new Set(st.sw), fr = new Set(st.fr);
-  let pushes = 0, teleported = false, slide = null;
+  let pushes = 0, teleported = false;
   const moves = [];
   while (true) {
-    moves.push({ type: 'swim', r: r, c: c, slide: !!slide });
+    moves.push({ type: 'swim', r: r, c: c });
     if (r < 0 || c < 0 || r >= H || c >= W) return failAt('off', moves);
     let t = grid[r][c];
     if (t === '.') return failAt('water', moves);
     if (t === 'U') return failAt('urchin', moves);
-    if (GATE[t] && !sw.has(GATE[t])) return failAt(t === '=' ? 'bridge' : (t === 'M' || t === 'y' || t === 'z') ? 'bed' : 'bump', moves);
+    if (GATE[t] && !sw.has(GATE[t])) return failAt(t === '=' ? 'bridge' : t === 'M' ? 'bed' : t === 'J' ? 'bump' : 'bump', moves);
     if (t === 'J' && n % 2 === 0) return failAt('jelly', moves);
     if (SW[t] && SW[t] !== disable) sw.add(SW[t]);
     if (t === 'F') fr.add(r + ',' + c);
@@ -365,18 +350,13 @@ function resolve(level, st, dir, n, disable) {
       r = dest[0]; c = dest[1]; teleported = true; t = grid[r][c];
       if (SW[t] && SW[t] !== disable) sw.add(SW[t]);
       if (t === 'F') fr.add(r + ',' + c);
-      if (!CUR[t]) slide = null;
     }
-    if (CUR[t]) slide = CUR[t];
-    const atGoal = r === level.goalAt[0] && c === level.goalAt[1];
-    if (slide && !atGoal) {
-      if (pushes >= H * W * 4) return failAt('loop', moves);
-      const nr = r + slide[0], nc = c + slide[1];
-      if (!slideBlocked(level, nr, nc, sw, n)) {
-        pushes++; teleported = false; r = nr; c = nc;
-        continue;
-      }
+    if (CUR[t] && pushes < PUSH_CAP) {
+      pushes++; teleported = false;
+      const p = CUR[t]; r += p[0]; c += p[1];
+      continue;
     }
+    if (CUR[t] && pushes >= PUSH_CAP) return failAt('loop', moves);
     return { ok: true, why: null, moves: moves, st: { r: r, c: c, sw: sw, fr: fr } };
   }
 }
@@ -1480,12 +1460,6 @@ function finishFail() {
   if (!run) { mode = 'edit'; return; }
   beginReturn(false);
 }
-function prevSlide(moves, idx) {
-  for (let j = idx - 1; j >= 0; j--) if (moves[j].type === 'swim') return !!moves[j].slide;
-  return false;
-}
-const easeIn = k => k * k;
-const easeOut = k => 1 - (1 - k) * (1 - k);
 function launchArrow() {
   const dir = run.cmds[run.i];
   const n = run.i + 1;
@@ -1502,13 +1476,11 @@ function launchArrow() {
       const bump = !!(fail && BUMP_FAIL[fail]);
       run.segs.push({
         kind: 'swim', r: m.r, c: m.c, fail: fail, dir: travel,
-        dur: bump ? 0.24 : (m.slide ? SLIDE_T : MOVE_T), short: bump, fromR: fromR, fromC: fromC,
-        slide: !!m.slide, slideIn: !!m.slide && !prevSlide(res.moves, idx), preSlide: !m.slide && !!(next && next.slide),
-        slideOut: !!(next && next.slide)
+        dur: bump ? 0.24 : MOVE_T, short: bump, fromR: fromR, fromC: fromC
       });
       if (bump) run.segs.push({ kind: 'bounce', dur: 0.32, fail: fail, r: fromR, c: fromC });
       else if (fail === 'water' || fail === 'off') run.segs.push({ kind: 'fall', dur: 1.25, fail: fail });
-      else if (!fail && next && next.type !== 'tube' && !next.slide) run.segs.push({ kind: 'wait', dur: 0.07 });
+      else if (!fail && next && next.type !== 'tube') run.segs.push({ kind: 'wait', dur: 0.07 });
       fromR = m.r; fromC = m.c;
     } else if (m.type === 'tube') {
       run.segs.push({ kind: 'tube', r: m.r, c: m.c, nr: m.nr, nc: m.nc });
@@ -1541,8 +1513,7 @@ function beginSeg() {
     }
     faceToward(seg.dir);
     benji.squat = 0;
-    if (!seg.slide) blub();
-    else if (seg.slideIn) glide(520, 880, 0.3, 'sine', 0.06);
+    blub();
   } else if (seg.kind === 'bounce') {
     seg.x0 = benji.x; seg.y0 = benji.y;
     const home = spotOf(G, seg.r, seg.c);
@@ -1850,7 +1821,7 @@ function update(dt) {
   slotShake = Math.max(0, slotShake - dt);
   benji.turnT = Math.min(1, benji.turnT + adt / 0.14);
   if (benji.popIn < 1) benji.popIn = Math.min(1, benji.popIn + dt / 0.35);
-  const stroking = mode === 'run' && run && run.segs[run.si] && run.segs[run.si].kind === 'swim' && !run.segs[run.si].slide;
+  const stroking = mode === 'run' && run && run.segs[run.si] && run.segs[run.si].kind === 'swim';
   if (!stroking) benji.squat *= Math.pow(0.8, adt * 60);
   if (benji.home) {
     const h = benji.home;
@@ -1906,15 +1877,13 @@ function stepSeg(seg, dt, adt) {
 function stepSwim(seg, adt) {
   seg.t += adt;
   const k = clamp(seg.t / seg.dur, 0, 1);
-  // A slide glides at an even speed (eases out only on its last tile) with no hop.
-  const kk = seg.slide ? (seg.slideOut ? k : easeOut(k)) : (seg.preSlide ? easeIn(k) : ease(k));
-  const hop = seg.slide ? 0 : Math.sin(k * Math.PI) * (seg.short ? 6 : 14);
-  benji.x = lerp(seg.x0, seg.x1, kk);
-  benji.y = lerp(seg.y0, seg.y1, kk) - hop;
+  const hop = Math.sin(k * Math.PI) * (seg.short ? 6 : 14);
+  benji.x = lerp(seg.x0, seg.x1, ease(k));
+  benji.y = lerp(seg.y0, seg.y1, ease(k)) - hop;
   benji.moving = k < 1;
   benji.squat = 0;
   const nose = seg.dir === 'L' ? -1 : seg.dir === 'R' ? 1 : 0;
-  benji.rot = seg.slide ? 0 : nose * (benji.flip ? -1 : 1) * 0.12 * Math.sin(k * Math.PI);
+  benji.rot = nose * (benji.flip ? -1 : 1) * 0.12 * Math.sin(k * Math.PI);
   if (winningGoal(seg)) {
     benji.forceState = 'chomp';
     benji.forceValue = clamp(seg.t / seg.dur * 1.3, 0, 1);
@@ -2221,23 +2190,21 @@ function drawPipes() {
   });
 }
 function pushChain(r, c) {
-  // Same path resolve() takes when Benji lands on this current with no switches on.
   const pts = [[r, c]];
-  const seen = new Set([r + ',' + c]);
-  let dir = CUR[cellChar(L.grid, r, c)];
-  let cr = r, cc = c;
-  for (let n = 0; n < PUSH_CAP * 4 && dir; n++) {
-    if (cr === L.goalAt[0] && cc === L.goalAt[1]) break;
-    const nr = cr + dir[0], nc = cc + dir[1];
-    if (slideBlocked(L, nr, nc, new Set(), 1)) break;
+  const seen = new Set();
+  for (let n = 0; n < PUSH_CAP; n++) {
+    const last = pts[pts.length - 1];
+    const ch = cellChar(L.grid, last[0], last[1]);
+    if (!CUR[ch]) break;
+    const d = CUR[ch];
+    const nr = last[0] + d[0], nc = last[1] + d[1];
     const k = nr + ',' + nc;
     if (seen.has(k)) break;
     seen.add(k);
     pts.push([nr, nc]);
-    cr = nr; cc = nc;
-    if (L.tubes[k]) { const d = L.tubes[k]; pts.push(d.slice()); cr = d[0]; cc = d[1]; if (!CUR[cellChar(L.grid, cr, cc)]) break; }
-    const t = CUR[cellChar(L.grid, cr, cc)];
-    if (t) dir = t;
+    const landed = cellChar(L.grid, nr, nc);
+    if (!landed) break;
+    if (L.tubes[k]) pts.push(L.tubes[k].slice());
   }
   return pts;
 }
@@ -2249,9 +2216,7 @@ function drawPushHints() {
     const pts = pushChain(r, c).map(p => nodeXY(G, p[0], p[1]));
     ctx.beginPath();
     pts.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
-    ctx.setLineDash([12, 9]); ctx.lineDashOffset = -T * 30;
-    ctx.strokeStyle = 'rgba(12,40,70,.45)'; ctx.lineWidth = 9; ctx.stroke();
-    ctx.strokeStyle = 'rgba(255,255,255,.95)'; ctx.lineWidth = 5; ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,.55)'; ctx.lineWidth = 4; ctx.setLineDash([8, 8]); ctx.stroke();
   }
   ctx.restore();
 }

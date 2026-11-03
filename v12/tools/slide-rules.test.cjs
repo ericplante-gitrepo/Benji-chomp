@@ -1,4 +1,4 @@
-// v12 rules tests: node v11/tools/slide-rules.test.cjs
+// v12 rules tests: node v12/tools/slide-rules.test.cjs
 const fs = require('fs'), path = require('path'), assert = require('assert');
 const src = path.join(__dirname, '../src');
 const g = fs.readFileSync(path.join(src, 'game.js'), 'utf8');
