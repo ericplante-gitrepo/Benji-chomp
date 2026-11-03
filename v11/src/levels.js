@@ -160,11 +160,11 @@ const LEVEL_PACK = [
         "role": "teach",
         "goal": "reach",
         "slots": 3,
-        "solution": "RRR",
+        "solution": "R",
         "grid": [
           "S>##G"
         ],
-        "source": "Opus K-02 = Sol K-01"
+        "source": "Opus K-02 = Sol K-01 v12: slides to the goal on one Right."
       },
       {
         "id": "K2",
@@ -185,13 +185,13 @@ const LEVEL_PACK = [
         "role": "twist",
         "goal": "reach",
         "slots": 4,
-        "solution": "DRRD",
+        "solution": "DRD",
         "grid": [
           "S>>U",
           "#>##",
           "...G"
         ],
-        "source": "Opus K-03"
+        "source": "Opus K-03 v12: bottom river slides to the edge; top river now stops short of the urchin."
       },
       {
         "id": "K4",
@@ -238,16 +238,16 @@ const LEVEL_PACK = [
       },
       {
         "id": "K7",
-        "name": "Swim Upstream",
+        "name": "Slide Corner",
         "role": "twist",
         "goal": "reach",
         "slots": 4,
-        "solution": "DRRU",
+        "solution": "RR",
         "grid": [
-          "S<G.",
-          "###."
+          "S#v.",
+          "..>G"
         ],
-        "source": "Argon K-04"
+        "source": "v12: replaces Swim Upstream (its current only threw Benji back to the start). Down current turns into a right current."
       },
       {
         "id": "K8",
@@ -255,14 +255,14 @@ const LEVEL_PACK = [
         "role": "play",
         "goal": "reach",
         "slots": 4,
-        "solution": "URDD",
+        "solution": "URD",
         "grid": [
           ".3>#.",
           ".S.v.",
           "...Z.",
           "...G."
         ],
-        "source": "Argon K-06 (revised in its trace). v11 colour: pink clam and pink kelp gate."
+        "source": "Argon K-06 (revised in its trace). v11 colour: pink clam and pink kelp gate. v12: the down current slides through the open gate to the goal."
       },
       {
         "id": "K9",
@@ -298,13 +298,13 @@ const LEVEL_PACK = [
         "role": "set piece",
         "goal": "reach",
         "slots": 6,
-        "solution": "RRDDRR",
+        "solution": "RDDRR",
         "grid": [
           "S>32..",
           "A..#..",
           ".a#YZG"
         ],
-        "source": "Dispatch. v11 colour: gold and pink kelp gates. Both switches are on the ride."
+        "source": "Dispatch. v11 colour: gold and pink kelp gates. Both switches are on the ride. v12: the ride slides over both clams."
       }
     ]
   },
