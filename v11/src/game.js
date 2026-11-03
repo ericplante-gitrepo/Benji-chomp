@@ -370,7 +370,7 @@ function resolve(level, st, dir, n, disable) {
     if (CUR[t]) slide = CUR[t];
     const atGoal = r === level.goalAt[0] && c === level.goalAt[1];
     if (slide && !atGoal) {
-      if (pushes >= PUSH_CAP * 4) return failAt('loop', moves);
+      if (pushes >= H * W * 4) return failAt('loop', moves);
       const nr = r + slide[0], nc = c + slide[1];
       if (!slideBlocked(level, nr, nc, sw, n)) {
         pushes++; teleported = false; r = nr; c = nc;
@@ -1480,6 +1480,12 @@ function finishFail() {
   if (!run) { mode = 'edit'; return; }
   beginReturn(false);
 }
+function prevSlide(moves, idx) {
+  for (let j = idx - 1; j >= 0; j--) if (moves[j].type === 'swim') return !!moves[j].slide;
+  return false;
+}
+const easeIn = k => k * k;
+const easeOut = k => 1 - (1 - k) * (1 - k);
 function launchArrow() {
   const dir = run.cmds[run.i];
   const n = run.i + 1;
@@ -1497,7 +1503,7 @@ function launchArrow() {
       run.segs.push({
         kind: 'swim', r: m.r, c: m.c, fail: fail, dir: travel,
         dur: bump ? 0.24 : (m.slide ? SLIDE_T : MOVE_T), short: bump, fromR: fromR, fromC: fromC,
-        slide: !!m.slide, slideIn: !!m.slide && !(idx > 0 && res.moves[idx - 1].slide),
+        slide: !!m.slide, slideIn: !!m.slide && !prevSlide(res.moves, idx), preSlide: !m.slide && !!(next && next.slide),
         slideOut: !!(next && next.slide)
       });
       if (bump) run.segs.push({ kind: 'bounce', dur: 0.32, fail: fail, r: fromR, c: fromC });
@@ -1901,7 +1907,7 @@ function stepSwim(seg, adt) {
   seg.t += adt;
   const k = clamp(seg.t / seg.dur, 0, 1);
   // A slide glides at an even speed (eases out only on its last tile) with no hop.
-  const kk = seg.slide ? (seg.slideOut ? k : ease(k)) : ease(k);
+  const kk = seg.slide ? (seg.slideOut ? k : easeOut(k)) : (seg.preSlide ? easeIn(k) : ease(k));
   const hop = seg.slide ? 0 : Math.sin(k * Math.PI) * (seg.short ? 6 : 14);
   benji.x = lerp(seg.x0, seg.x1, kk);
   benji.y = lerp(seg.y0, seg.y1, kk) - hop;
