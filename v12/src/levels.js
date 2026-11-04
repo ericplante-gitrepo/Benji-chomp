@@ -199,10 +199,10 @@ const LEVEL_PACK = [
         "role": "breather",
         "goal": "fewest",
         "slots": 7,
-        "solution": "R",
+        "solution": "UR",
         "grid": [
-          "S>>>>G",
-          "######"
+          "#>>>>G",
+          "S....."
         ],
         "source": "Opus K-04"
       },
@@ -411,15 +411,15 @@ const LEVEL_PACK = [
       },
       {
         "id": "S8",
-        "name": "Short Way Home",
+        "name": "Pad, Then Ride",
         "role": "twist",
         "goal": "fewest",
         "slots": 8,
-        "solution": "RDURRR",
+        "solution": "DRRR",
         "grid": [
-          "S#M#G",
-          ".m..^",
-          ".####"
+          "...G.",
+          "S..M.",
+          "m##^."
         ],
         "source": "Sol S-09 (tray 9 -> 8)"
       },

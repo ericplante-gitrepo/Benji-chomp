@@ -4,7 +4,7 @@ const src = path.join(__dirname, '../src');
 const g = fs.readFileSync(path.join(src, 'game.js'), 'utf8');
 const lv = fs.readFileSync(path.join(src, 'levels.js'), 'utf8');
 const code = lv + '\n' + g.slice(g.indexOf('const DIR_DELTA'), g.indexOf('function resolvedTrayMode')).replace(/const WORLD_LOOK[\s\S]*?\];/, '') +
-  '\nmodule.exports={LEVEL_PACK,prepLevel,resolve,runSim,solve};';
+  '\nmodule.exports={LEVEL_PACK,prepLevel,resolve,runSim,solve,isWin};';
 const m = { exports: {} }; new Function('module', code)(m); const R = m.exports;
 let pass = 0, fail = 0;
 function t(name, fn) { try { fn(); pass++; } catch (e) { fail++; console.log('FAIL', name, e.message); } }
@@ -31,5 +31,12 @@ R.LEVEL_PACK.forEach((w, wi) => w.levels.forEach((raw, i) => t('level ' + raw.id
   assert.ok(L.solution.length <= L.slots, 'fits tray');
   assert.ok(R.solve(L), 'solver');
 })));
+// batch 2: K4 and S8 cannot be won without riding a current.
+const mustSlide = id => { let wi, i; R.LEVEL_PACK.forEach((w, a) => w.levels.forEach((l, b) => { if (l.id === id) { wi = a; i = b; } }));
+  const L = R.prepLevel(R.LEVEL_PACK[wi].levels[i], wi, i); let noSlide = 0, wins = 0;
+  const rec = (st, n, slid) => { if (n >= L.slots) return; for (const d of 'LRUD') { const r = R.resolve(L, st, d, n + 1); if (!r.ok) continue;
+    const s2 = slid || r.moves.some(m => m.slide); if (R.isWin(L, r.st)) { wins++; if (!s2) noSlide++; } rec(r.st, n + 1, s2); } };
+  rec({ r: L.start[0], c: L.start[1], sw: new Set(), fr: new Set() }, 0, false); return { wins, noSlide }; };
+for (const id of ['K4', 'S8']) t(id + ' needs the slide', () => { const o = mustSlide(id); assert.ok(o.wins > 0); assert.strictEqual(o.noSlide, 0); });
 console.log(`slide-rules: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

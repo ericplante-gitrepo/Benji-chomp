@@ -473,7 +473,7 @@ const TITLE_BAND_BOTTOM = 54 + 48 / 2 + 8 / 2;
 const STINGER_RISE = 98.5;
 const bootReport = [];
 // Winning-program counts at 313e9f0, one entry per level.
-const ORIGINAL_WINS = { R1: 1, R2: 1, R3: 1, R4: 5, R5: 1, R6: 1, R7: 1, R8: 2, R9: 16, R10: 1, R11: 1, K1: 2, K2: 1, K3: 3, K4: 179, K5: 1, K6: 1, K7: 4, K8: 2, K9: 1, K10: 2, K11: 1, S1: 1, S2: 1, S3: 1, S4: 1, S5: 1, S6: 1, S7: 1, S8: 12, S9: 1, S10: 1, D1: 1, D2: 1, D3: 2, D4: 1, D5: 1, D6: 1, D7: 2, D8: 1, D9: 1, D10: 27, D11: 1 };
+const ORIGINAL_WINS = { R1: 1, R2: 1, R3: 1, R4: 5, R5: 1, R6: 1, R7: 1, R8: 2, R9: 16, R10: 1, R11: 1, K1: 2, K2: 1, K3: 3, K4: 12, K5: 1, K6: 1, K7: 4, K8: 2, K9: 1, K10: 2, K11: 1, S1: 1, S2: 1, S3: 1, S4: 1, S5: 1, S6: 1, S7: 1, S8: 24, S9: 1, S10: 1, D1: 1, D2: 1, D3: 2, D4: 1, D5: 1, D6: 1, D7: 2, D8: 1, D9: 1, D10: 27, D11: 1 };
 // R3 and D8 have no treat. Their winning route never crosses an allowed cell.
 const NO_TREAT = { R3: 1, D8: 1 };
 const PLATE_TREAT = {
@@ -679,7 +679,7 @@ function resetPose() {
   benji.rot = 0; benji.ox = 0; benji.extraY = 0;
   benji.shrink = 1; benji.alpha = 1; benji.spin = 0;
   benji.moving = false; benji.hidden = false; benji.home = null;
-  benji.popIn = 1; benji.forceState = null; benji.forceValue = 0;
+  benji.popIn = 1; benji.forceState = null; benji.forceValue = 0; benji.riding = false;
 }
 function travelDir(dr, dc) {
   if (Math.abs(dc) > Math.abs(dr)) return dc < 0 ? 'L' : 'R';
@@ -1541,9 +1541,12 @@ function beginSeg() {
     }
     faceToward(seg.dir);
     benji.squat = 0;
+    // Ride pose holds for the whole glide, across tile boundaries (no idle frame between tiles).
+    benji.riding = !!seg.slide;
     if (!seg.slide) blub();
     else if (seg.slideIn) glide(520, 880, 0.3, 'sine', 0.06);
   } else if (seg.kind === 'bounce') {
+    benji.riding = false;
     seg.x0 = benji.x; seg.y0 = benji.y;
     const home = spotOf(G, seg.r, seg.c);
     seg.x1 = home.x; seg.y1 = home.y;
@@ -1551,12 +1554,14 @@ function beginSeg() {
     if (seg.fail === 'urchin') sfx(190, 0.42, 'sine', 0.1);
     else sfx(200, 0.16, 'sine', 0.1);
   } else if (seg.kind === 'fall') {
+    benji.riding = false;
     seg.y0 = benji.y;
     seg.dropped = false;
     benji.moving = false;
     glide(420, 160, 0.5, 'sine', 0.08);
     bubbleBurst(benji.x, benji.y + 20, 6, 30);
   } else if (seg.kind === 'tube') {
+    benji.riding = false;
     seg.phase = 'in';
     seg.pts = tubePolyline(seg);
     seg.len = polyLen(seg.pts);
@@ -1606,6 +1611,7 @@ function overshootIndex(cmds) {
   return null;
 }
 function startReact(why, slot, dur) {
+  benji.riding = false;
   run.failSlot = slot;
   run.react = { why: why, t: 0, dur: dur == null ? 1 : dur };
   mode = 'fail';
@@ -1635,6 +1641,7 @@ function segDone() {
   if (seg.kind === 'swim') {
     benji.rot = 0;
     benji.moving = false;
+    if (!seg.slideOut) benji.riding = false;
     if (!seg.fail) {
       benji.x = seg.x1; benji.y = seg.y1;
       arrive(seg.r, seg.c);
@@ -1697,6 +1704,7 @@ function finishArrow() {
   } else launchArrow();
 }
 function startWin() {
+  benji.riding = false;
   if (win) return;
   const len = queue.length;
   let n = runs <= 1 ? 3 : runs === 2 ? 2 : 1;
@@ -1835,8 +1843,10 @@ function pingCardStars(was, now) {
     }
   }
 }
+let curPhase = 0;
 function update(dt) {
   T += dt;
+  curPhase = (curPhase + dt * (benji.riding ? 5 : 1)) % 1;
   for (let i = later.length - 1; i >= 0; i--) {
     later[i].t -= dt;
     if (later[i].t <= 0) { const fn = later[i].fn; later.splice(i, 1); fn(); }
@@ -2220,39 +2230,92 @@ function drawPipes() {
     ctx.restore();
   });
 }
-function pushChain(r, c) {
-  // Same path resolve() takes when Benji lands on this current with no switches on.
-  const pts = [[r, c]];
-  const seen = new Set([r + ',' + c]);
-  let dir = CUR[cellChar(L.grid, r, c)];
-  let cr = r, cc = c;
-  for (let n = 0; n < PUSH_CAP * 4 && dir; n++) {
-    if (cr === L.goalAt[0] && cc === L.goalAt[1]) break;
-    const nr = cr + dir[0], nc = cc + dir[1];
-    if (slideBlocked(L, nr, nc, new Set(), 1)) break;
-    const k = nr + ',' + nc;
-    if (seen.has(k)) break;
-    seen.add(k);
-    pts.push([nr, nc]);
-    cr = nr; cc = nc;
-    if (L.tubes[k]) { const d = L.tubes[k]; pts.push(d.slice()); cr = d[0]; cc = d[1]; if (!CUR[cellChar(L.grid, cr, cc)]) break; }
-    const t = CUR[cellChar(L.grid, cr, cc)];
-    if (t) dir = t;
+// v12 batch 2: the hint follows the real slide, using resolve() itself with the switches the
+// program has pressed so far (while editing: the queued arrows; while running: run.sw).
+function hintState() {
+  if (run && (mode === 'run' || mode === 'fail' || mode === 'win')) return { sw: new Set(run.sw), n: (run.i || 0) + 1 };
+  let st = { r: L.start[0], c: L.start[1], sw: new Set(), fr: new Set() };
+  let n = queue.length + 1;
+  for (let i = 0; i < queue.length; i++) {
+    const res = resolve(L, st, queue[i], i + 1);
+    if (!res.ok) { n = i + 1; break; }
+    st = res.st;
   }
+  return { sw: st.sw, n: n };
+}
+function slidePath(r, c, hs) {
+  const d = CUR[cellChar(L.grid, r, c)];
+  const dir = d[1] === 1 ? 'R' : d[1] === -1 ? 'L' : d[0] === 1 ? 'D' : 'U';
+  const res = resolve(L, { r: r - d[0], c: c - d[1], sw: new Set(hs.sw), fr: new Set() }, dir, hs.n);
+  const pts = [];
+  res.moves.forEach(m => {
+    if (m.fail) return;
+    if (m.type === 'swim') pts.push([m.r, m.c]);
+    else pts.push([m.nr, m.nc, 'jump']);   // a tube: the line restarts at its exit
+  });
   return pts;
+}
+let hintCache = { key: null, paths: null };
+function hintPaths() {
+  const running = run && (mode === 'run' || mode === 'fail' || mode === 'win');
+  const key = L.id + '|' + (running ? 'r' + run.i + ':' + Array.from(run.sw).sort().join('') : 'e' + queue.join(''));
+  if (hintCache.key !== key) {
+    const hs = hintState();
+    const paths = [];
+    for (let r = 0; r < G.rows; r++) for (let c = 0; c < G.cols; c++) {
+      if (CUR[L.grid[r][c]]) paths.push(slidePath(r, c, hs));
+    }
+    hintCache = { key: key, paths: paths };
+  }
+  return hintCache.paths;
+}
+// v12 batch 2: one current look in every world. Water fills the whole tile face, with
+// three big outlined chevrons scrolling in the push direction (1 tile/s; 5 tiles/s while Benji rides).
+function drawCurrentTile(p, ch, sc) {
+  const w = G.PW * 0.94, h = G.TD * 0.94, x0 = p.x - w / 2, y0 = p.y - h / 2;
+  const d = CUR[ch];
+  ctx.save();
+  roundRect(x0, y0, w, h, Math.min(w, h) * 0.12);
+  ctx.fillStyle = 'rgba(127,211,230,.85)'; ctx.fill();
+  ctx.lineWidth = Math.max(2, 3 * sc); ctx.strokeStyle = '#1E2A4A'; ctx.stroke();
+  ctx.clip();
+  // chevrons in tile-unit space (u along the push, v across it), mapped onto the tile face
+  const ax = d[1] ? [d[1] * w, 0] : [0, d[0] * h];   // one tile along the push, on screen
+  const cx = d[1] ? [0, h] : [w, 0];                 // one tile across it, on screen
+  const shift = curPhase % (1 / 3);   // chevrons are 1/3 tile apart: 1 tile/s, 5 while riding
+  const pt = (u, v) => [p.x + ax[0] * u + cx[0] * v, p.y + ax[1] * u + cx[1] * v];
+  ctx.lineJoin = 'round';
+  for (let i = -1; i < 3; i++) {
+    const u = -0.36 + i / 3 + shift;
+    const half = 0.275, depth = 0.16, thick = 0.09;
+    const poly = [pt(u - depth, -half), pt(u, 0), pt(u - depth, half), pt(u - depth - thick, half), pt(u - thick, 0), pt(u - depth - thick, -half)];
+    ctx.beginPath(); poly.forEach((q, k) => k ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])); ctx.closePath();
+    ctx.fillStyle = '#fff'; ctx.fill();
+    ctx.lineWidth = Math.max(2, 3 * sc); ctx.strokeStyle = '#1E2A4A'; ctx.stroke();
+  }
+  ctx.restore();
 }
 function drawPushHints() {
   ctx.save();
-  ctx.lineCap = 'round';
-  for (let r = 0; r < G.rows; r++) for (let c = 0; c < G.cols; c++) {
-    if (!CUR[L.grid[r][c]]) continue;
-    const pts = pushChain(r, c).map(p => nodeXY(G, p[0], p[1]));
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.globalAlpha = 0.8;
+  for (const raw of hintPaths()) {
+    const pts = raw.map(p => Object.assign(nodeXY(G, p[0], p[1]), { jump: p[2] === 'jump' }));
+    if (pts.length < 2) continue;
+    const a = pts[pts.length - 2], b = pts[pts.length - 1];
+    const ang = Math.atan2(b.y - a.y, b.x - a.x), hl = 16;
+    const head = () => { ctx.beginPath(); ctx.moveTo(b.x + Math.cos(ang) * 4, b.y + Math.sin(ang) * 4);
+      ctx.lineTo(b.x - Math.cos(ang - 0.55) * hl, b.y - Math.sin(ang - 0.55) * hl);
+      ctx.lineTo(b.x - Math.cos(ang + 0.55) * hl, b.y - Math.sin(ang + 0.55) * hl); ctx.closePath(); };
     ctx.beginPath();
-    pts.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
+    pts.forEach((p, i) => (i && !p.jump) ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
     ctx.setLineDash([12, 9]); ctx.lineDashOffset = -T * 30;
-    ctx.strokeStyle = 'rgba(12,40,70,.45)'; ctx.lineWidth = 9; ctx.stroke();
-    ctx.strokeStyle = 'rgba(255,255,255,.95)'; ctx.lineWidth = 5; ctx.stroke();
+    ctx.strokeStyle = '#1E2A4A'; ctx.lineWidth = 7; ctx.stroke();
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 5; ctx.stroke();
+    ctx.setLineDash([]);
+    head(); ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = '#1E2A4A'; ctx.stroke();
   }
+  ctx.globalAlpha = 1;
   ctx.restore();
 }
 function floorState(ch) { return ch === 'S' ? 'start' : 'sand'; }
@@ -2320,9 +2383,20 @@ function drawFriendBubble(r, c) {
   drawBubble(p.x, y, 34 * sc, !got && L.goal === 'rescue-all');
   drawSprite(L.cast.extras[key] || 'turtle', got ? 'happy' : 'idle', p.x, y + 4 * sc, { scale: 0.34 * sc, frame: friendFrame() });
 }
+function urchinFit(p, sc) {
+  // v12 batch 2: scale the urchin (and its warn ring) to fit inside 0.9 of its own tile, centred on it.
+  const box = spriteBox('urchin', 'idle', p.x, p.y, sc);
+  if (!box) return { k: sc, y: p.y };
+  const warn = spriteBox('urchin_warn', 'pulse', p.x, p.y, sc) || box;
+  // The urchin stands up off the face, so its height may use the tile's front edge (TH) too.
+  const k = sc * Math.min(1, (G.PW * 0.9) / Math.max(box.w, warn.w), ((G.TD + G.TH) * 0.9) / Math.max(box.h, warn.h));
+  const b2 = spriteBox('urchin', 'idle', p.x, p.y, k);
+  return { k: k, y: p.y + (p.y - (b2.y + b2.h / 2)) + G.TD * 0.05 };
+}
 function drawUrchinAt(p, sc, bump) {
-  drawSprite('urchin_warn', 'pulse', p.x, p.y, { scale: sc, frame: Math.floor(T * 8) % 6, alpha: 0.95 });
-  drawSprite('urchin', bump ? 'bump' : 'idle', p.x, p.y, { scale: sc, frame: bump ? Math.floor(T * 12) % 4 : 0 });
+  const f = urchinFit(p, sc);
+  drawSprite('urchin_warn', 'pulse', p.x, f.y, { scale: f.k, frame: Math.floor(T * 8) % 6, alpha: 0.95 });
+  drawSprite('urchin', bump ? 'bump' : 'idle', p.x, f.y, { scale: f.k, frame: bump ? Math.floor(T * 12) % 4 : 0 });
 }
 const PAINT = { gold: '#2ec4b6', pink: '#ff6fb5' };
 function drawMark(x, y, kind, sc) {
@@ -2376,10 +2450,21 @@ function drawKelpGate(p, sc, look, channel) {
 }
 function drawPad(p, sc, channel, tint, mark) {
   const on = gateOpen(channel);
-  const state = on ? 'down' : 'up';
-  const frame = on ? frameHold('urchinPad', 'down', 12, fx[channel] || 0) : Math.floor(T * 6) % 4;
-  drawSprite('urchinPad', state, p.x, p.y, { scale: sc, frame: frame, tint: tint || null });
-  if (mark) drawMark(p.x, p.y - 10 * sc, mark, Math.max(0.75, sc));
+  // v12 batch 2: a button is a flat yellow disc with a navy ring (purple means urchin only).
+  // Pressed, it sinks 4 px and darkens.
+  const t = on ? clamp((fx[channel] || 0) * 8, 0, 1) : 0;
+  const sink = 4 * sc * t;
+  const rx = G.PW * 0.35, ry = rx * (G.TD / G.PW) * 1.1;
+  ctx.save();
+  ctx.beginPath(); ctx.ellipse(p.x, p.y + 5 * sc, rx, ry, 0, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(20,30,60,.35)'; ctx.fill();
+  ctx.beginPath(); ctx.ellipse(p.x, p.y + sink, rx, ry, 0, 0, Math.PI * 2);
+  ctx.fillStyle = t > 0.5 ? '#E0A800' : '#FFD23F'; ctx.fill();
+  ctx.lineWidth = Math.max(2, 3 * sc); ctx.strokeStyle = '#1E2A4A'; ctx.stroke();
+  ctx.beginPath(); ctx.ellipse(p.x, p.y + sink, rx - 3 * sc, ry - 3 * sc, 0, 0, Math.PI * 2);
+  ctx.lineWidth = Math.max(1.5, 2 * sc); ctx.strokeStyle = '#8a5a00'; ctx.stroke();
+  ctx.restore();
+  if (mark) drawMark(p.x, p.y + sink - 2 * sc, mark, Math.max(0.6, sc * 0.8));
 }
 function stingerState() {
   if (mode === 'fail' && run && run.react && run.react.why === 'jelly') return { state: 'sting', frame: Math.min(3, Math.floor(run.react.t * 12)) };
@@ -2390,6 +2475,19 @@ function drawStinger(p, sc) {
   const s = stingerState();
   if (!jellyUp && !jellyAnim) drawSprite('stingerWarn', 'pulse', p.x, p.y, { scale: sc, frame: Math.floor(T * 12) % 6 });
   drawSprite('stinger', s.state, p.x, p.y, { scale: sc, frame: s.frame });
+  if (stingBeatNow()) drawSprite('stinger', s.state, p.x, p.y, { scale: sc, frame: s.frame, tint: '#E8504A', alpha: 0.55 + 0.35 * Math.sin(T * 14) });
+}
+// v12 batch 2: the jelly stings on even arrows. While the program runs it flashes red on those beats.
+function stingBeatNow() {
+  return !!(mode === 'run' && run && ((run.i || 0) + 1) % 2 === 0);
+}
+function drawJellyBadge(x, y, s) {
+  ctx.save(); ctx.translate(x, y);
+  ctx.fillStyle = '#E8504A'; ctx.strokeStyle = '#1E2A4A'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.arc(0, 0, s * 0.5, Math.PI, 0); ctx.lineTo(s * 0.5, s * 0.1); ctx.lineTo(-s * 0.5, s * 0.1); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.lineCap = 'round'; ctx.lineWidth = 2; ctx.strokeStyle = '#E8504A';
+  for (const dx of [-0.3, 0, 0.3]) { ctx.beginPath(); ctx.moveTo(dx * s, s * 0.15); ctx.quadraticCurveTo(dx * s + 3, s * 0.4, dx * s, s * 0.6); ctx.stroke(); }
+  ctx.restore();
 }
 function treatPose(g, r, c, ch) {
   const p = cellXY(g, r, c);
@@ -2398,6 +2496,9 @@ function treatPose(g, r, c, ch) {
   const sc = g.TW / 140;
   let scale = sc * 0.72;
   let y = p.y - 6;
+  if (floor === 'current') {
+    return { x: p.x + g.PW * 0.28, y: p.y - g.TD * 0.22, scale: sc * 0.72 * 0.6, plate: true, sc: sc, floor: floor, cy: p.y };
+  }
   if (plate) {
     scale *= 0.8;
     const drop = g.TD * 0.18;
@@ -2484,12 +2585,29 @@ function drawActors() {
 }
 function benjiPose() {
   if (benji.forceState) return { state: benji.forceState, value: benji.forceValue || 0 };
+  if (benji.riding && mode === 'run') return { state: 'swim', value: 0, ride: true };
   if (benji.moving) return { state: 'swim', value: (T * 2.5) % 1 };
   if (mode === 'win') return { state: 'happy', value: (T * 3) % 1 };
   if (mode === 'fail') return { state: 'oops', value: clamp((run && run.react && run.react.t) || 0, 0, 1) };
   const bp = T % 3.5;
   const value = bp < 0.07 ? 2 / 3 : bp < 0.15 ? 1 : bp < 0.22 ? 2 / 3 : ((T * 0.9) % 1) * 0.45;
   return { state: 'idle', value: value };
+}
+// Ride pose: three short white speed lines trail behind Benji for the whole glide.
+function drawSpeedLines(x, y, sc) {
+  const seg = run && run.segs && run.segs[run.si];
+  const d = seg && seg.dir ? DIR_DELTA[seg.dir] : [0, benji.flip ? -1 : 1];
+  const bx = -d[1], by = -d[0];
+  const nx = -by, ny = bx;
+  ctx.save(); ctx.lineCap = 'round';
+  for (let i = -1; i <= 1; i++) {
+    const o = i * 16 * sc * 2.5, back = 70 * sc * 2.5, len = (30 + 8 * (1 - Math.abs(i))) * sc * 2.5;
+    const x0 = x + bx * back + nx * o, y0 = y + by * back * 0.6 + ny * o;
+    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x0 + bx * len, y0 + by * len * 0.6);
+    ctx.strokeStyle = '#1E2A4A'; ctx.globalAlpha = 0.35; ctx.lineWidth = 8; ctx.stroke();
+    ctx.strokeStyle = '#fff'; ctx.globalAlpha = 0.95; ctx.lineWidth = 5; ctx.stroke();
+  }
+  ctx.restore();
 }
 function drawBenji() {
   if (benji.hidden || benji.alpha <= 0.02) return;
@@ -2516,8 +2634,10 @@ function drawBenji() {
     ctx.rotate(benji.spin);
     ctx.translate(-benji.x, -benji.y);
   }
+  const rsx = pose.ride ? sx * 1.06 : sx, rsy = pose.ride ? sy * 0.94 : sy;
+  if (pose.ride) drawSpeedLines(x, y, sc);
   drawSprite('benji', pose.state, x, y, {
-    scale: sc, value: pose.value, flipX: benji.flip, sx: sx, sy: sy, rot: benji.rot, alpha: benji.alpha
+    scale: sc, value: pose.value, flipX: benji.flip, sx: rsx, sy: rsy, rot: pose.ride ? 0 : benji.rot, alpha: benji.alpha
   });
   ctx.restore();
 }
@@ -2531,7 +2651,7 @@ function drawBoard() {
       const p = cellXY(G, r, c);
       const sc = G.TW / 140;
       const face = { '>': 'r', '<': 'l', '^': 'u', v: 'd' }[ch];
-      drawSprite('current', face, p.x, p.y, { scale: sc, frame: Math.floor(T * 8) % 4 });
+      drawCurrentTile(p, ch, sc);
     } else drawFloor(r, c, floorState(ch));
   }
   drawPushHints();
@@ -2610,7 +2730,10 @@ function drawSlot(i, sg) {
     ctx.fillStyle = L.goal === 'fewest' ? '#f3d48a' : '#c7bde6'; ctx.fill();
     ctx.lineWidth = 4; ctx.strokeStyle = '#7d6eaf'; ctx.stroke();
   }
-  if (L.hasJ) text(String(i + 1), x, y + r + 14, 14, '#14324a', '#fff', 3);
+  if (L.hasJ) {
+    if ((i + 1) % 2 === 0) drawJellyBadge(x, y + r + 12, 16);
+    else text(String(i + 1), x, y + r + 14, 14, '#14324a', '#fff', 3);
+  }
   if (active) {
     ctx.fillStyle = '#ff7a1a';
     roundRect(x - 8, y - r - 22, 16, 12, 3); ctx.fill();
@@ -2989,7 +3112,7 @@ window.__benji = {
       spin: Math.round(benji.spin * 1000) / 1000, hidden: benji.hidden,
       popIn: Math.round(benji.popIn * 1000) / 1000, home: !!benji.home, mode: mode,
       state: pose.state, value: Math.round(pose.value * 1000) / 1000,
-      q: Math.round(benji.q * 1000) / 1000
+      q: Math.round(benji.q * 1000) / 1000, riding: !!benji.riding
     };
   },
   parts() {
