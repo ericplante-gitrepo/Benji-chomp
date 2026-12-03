@@ -3243,7 +3243,10 @@ function boardActors() {
   }
   const inTube = mode === 'run' && run && run.segs[run.si] && run.segs[run.si].kind === 'tube';
   if (!inTube) add((benji.y - G.by) / G.TD - 0.5, 2, 'benji', drawBenji);
-  items.sort((a, b) => a.row - b.row || a.layer - b.layer);
+  // v12 batch 3: every floor item (pads, currents, beds, urchins, pipes, clams, kelp, treats) draws
+  // before Benji, so he is never hidden mid-ride; only goal/friend bubbles and effects sit above him.
+  const tier = it => (it.kind === 'benji' ? 1 : it.kind === 'goal' || it.kind === 'friend' ? 2 : it.layer === 2 ? 2 : 0);
+  items.sort((a, b) => tier(a) - tier(b) || a.row - b.row || a.layer - b.layer);
   return { items: items, inTube: inTube };
 }
 function drawActors() {
